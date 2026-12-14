@@ -51,7 +51,7 @@ Open `demo.html` (any static server) to see every look.
 | Option | Default | |
 |---|---|---|
 | `gravity` | `600` (0 with reduced motion) | px/s² |
-| `pauseOnBlur` | `true` | Also pause when the window loses focus (always pauses when hidden) |
+| `pauseOnBlur` | `true` | Also pause when the window loses focus, until it gets it back (always pauses when hidden). A page that loads without focus still animates |
 | `onFrame(dt, now)` | | Called every frame before physics, only while running. Good for idle hops. |
 | `onResize(w, h)` | | After the canvas changes size |
 | `font` | canvas's CSS `font-family` | For text and labels |

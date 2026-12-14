@@ -365,7 +365,7 @@
    * Goo.create(canvas, options) → world
    *   gravity        px/s² (default 600; 0 when the user prefers reduced motion)
    *   font           CSS font family for labels and text (default: the canvas's computed font)
-   *   pauseOnBlur    stop animating while the window doesn't have focus (default true).
+   *   pauseOnBlur    stop animating after the window loses focus (default true).
    *                  It always stops while the page is hidden.
    *   onFrame(dt, now)  called once per animation frame before physics, while running
    *   onResize(w, h)    called after the canvas changes size
@@ -661,7 +661,11 @@
     // ---- loop; it only runs while the page is visible (and focused, unless pauseOnBlur is false) ----
     const pauseOnBlur = opts.pauseOnBlur !== false;
     let raf = 0, last = 0, acc = 0, slowFrames = 0, frames = 0;
-    const shouldRun = () => !document.hidden && (!pauseOnBlur || document.hasFocus());
+    // Count the window as focused until a blur event says otherwise: document.hasFocus() is often
+    // false on a fresh load (opened from another app or a link, or in Safari), and no focus event
+    // follows until the first click, so checking it left the blobs frozen until then.
+    let blurred = false;
+    const shouldRun = () => !document.hidden && !(pauseOnBlur && blurred);
     // ---- ?goo-debug: frame rate, time spent in JS, and what's drawing ----
     let dbg = null;
     if (opts.debug || query.has("goo-debug")) {
@@ -729,9 +733,11 @@
       world.paused = true;
     }
     const onVis = () => (shouldRun() ? wake() : sleep());
+    const onFocus = () => { blurred = false; onVis(); };
+    const onBlur = () => { blurred = true; onVis(); };
     document.addEventListener("visibilitychange", onVis);
-    addEventListener("focus", onVis);
-    addEventListener("blur", onVis);
+    addEventListener("focus", onFocus);
+    addEventListener("blur", onBlur);
     addEventListener("pageshow", onVis);
     addEventListener("pagehide", sleep);
     world.wake = wake;
@@ -782,7 +788,7 @@
       sleep();
       ro?.disconnect();
       document.removeEventListener("visibilitychange", onVis);
-      removeEventListener("focus", onVis); removeEventListener("blur", onVis);
+      removeEventListener("focus", onFocus); removeEventListener("blur", onBlur);
       removeEventListener("pageshow", onVis); removeEventListener("pagehide", sleep);
     };
 
