@@ -104,6 +104,13 @@
       float th = atan(q.y, q.x);
       float w = uWobble * (0.6 * sin(3.0 * th + 1.9 * uTime + uSeed) + 0.4 * sin(5.0 * th - 2.3 * uTime + 2.0 * uSeed));
       float d = shape(q) - (1.0 + w);
+
+      // Most of the quad is glow: settle those pixels cheaply and stop.
+      if (d > uPx) {
+        float g = uGlow.a * exp(-d * d / (2.0 * uSigma * uSigma));
+        gl_FragColor = vec4(uGlow.rgb, 1.0) * g * uAlpha;
+        return;
+      }
       float body = cover(d);
 
       // The favicon's two-point radial gradient: focus (80,70), circle (100,110) r 100, in a 156-wide blob.
@@ -118,19 +125,18 @@
       if (uSimple < 0.5) {
         // Shine: the white ellipse up and to the left.
         vec2 h = q - vec2(-0.385, -0.564);
-        h = mat2(0.8776, 0.4794, -0.4794, 0.8776) * h;
-        col = mix(col, vec3(1.0), 0.28 * cover((length(h / vec2(0.231, 0.128)) - 1.0) * 0.128));
-
-        if (uEyes > 0.5) {
-          for (int i = 0; i < 2; i++) {
-            float sx = i == 0 ? -1.0 : 1.0;
-            vec2 c = vec2(sx * uEye.x, uEye.y) + uLook;
-            col = mix(col, uInk, eye(q, c));
-            if (uEyes < 1.5 && uShine > 0.5 && uBlink > 0.5)
-              col = mix(col, vec3(1.0), cover(length(q - c - vec2(0.33, -0.33) * uEyeR) - uEyeR.x * 0.33));
-          }
+        if (dot(h, h) < 0.07) {
+          h = mat2(0.8776, 0.4794, -0.4794, 0.8776) * h;
+          col = mix(col, vec3(1.0), 0.28 * cover((length(h / vec2(0.231, 0.128)) - 1.0) * 0.128));
         }
-        if (uMouth > 0.5) {
+        // Eyes and mouth only where they can be.
+        if (uEyes > 0.5 && abs(abs(q.x - uLook.x) - uEye.x) < 0.25 && abs(q.y - uEye.y - uLook.y) < 0.25) {
+          vec2 c = vec2(sign(q.x - uLook.x) * uEye.x, uEye.y) + uLook;
+          col = mix(col, uInk, eye(q, c));
+          if (uEyes < 1.5 && uShine > 0.5 && uBlink > 0.5)
+            col = mix(col, vec3(1.0), cover(length(q - c - vec2(0.33, -0.33) * uEyeR) - uEyeR.x * 0.33));
+        }
+        if (uMouth > 0.5 && abs(q.x) < 0.2 && abs(q.y - 0.41) < 0.1) {
           // Smile: the favicon's quadratic from (88,135) via (100,146) to (112,135).
           float x = clamp(q.x, -0.154, 0.154);
           float y = 0.372 + 0.0705 * (1.0 - (x / 0.154) * (x / 0.154));
@@ -580,11 +586,11 @@
       for (const b of world.blobs) {
         if (now > b.nextBlink) { b.blinkUntil = now + 130; b.nextBlink = now + rand(2500, 7000); }
         const pal = (PALETTES[b.colors] || b.colors).map(parseColor);
-        const sigma = 0.19 * b.glow;
+        const sigma = 0.15 * b.glow;
         const m = blobMatrix(b);
         const speedX = b.anchor ? 0 : b.vx / 50, speedY = b.anchor ? 0 : b.vy / 50;
         r.blob({
-          x: b.x, y: b.y, m, r: b.r, extent: 1.12 + 3 * sigma + b.wobble + b.energy * 0.1,
+          x: b.x, y: b.y, m, r: b.r, extent: 1.08 + 2.5 * sigma + b.wobble + b.energy * 0.1,
           colors: pal, sigma, time: world.time, seed: b.seed,
           wobble: b.wobble + b.energy * 0.06, alpha: b.alpha, simple: false,
           eyes: EYES[b.eyes] || 0, blink: now < b.blinkUntil ? 0.11 : 1,
@@ -621,8 +627,10 @@
     }
 
     // ---- sizing ----
+    // Resolution cap. Drops by steps if frames run slow (see frame()), never below 1.
+    let maxDpr = opts.maxDpr ?? 2;
     function resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const rect = canvas.getBoundingClientRect();
       const w = rect.width || innerWidth, h = rect.height || innerHeight;
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
@@ -642,13 +650,22 @@
 
     // ---- loop; it only runs while the page is visible (and focused, unless pauseOnBlur is false) ----
     const pauseOnBlur = opts.pauseOnBlur !== false;
-    let raf = 0, last = 0, acc = 0;
+    let raf = 0, last = 0, acc = 0, slowFrames = 0, frames = 0;
     const shouldRun = () => !document.hidden && (!pauseOnBlur || document.hasFocus());
     function frame(now) {
       raf = 0;
       if (!shouldRun()) { world.paused = true; return; }
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
+      // Struggling (well under 40 fps for a couple of seconds)? Draw fewer pixels.
+      if (++frames > 30) {
+        slowFrames = dt > 0.025 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
+        if (slowFrames > 90 && maxDpr > 1 && (window.devicePixelRatio || 1) > 1) {
+          maxDpr = Math.max(1, Math.min(maxDpr, window.devicePixelRatio) - 0.5);
+          slowFrames = 0; frames = 0;
+          resize();
+        }
+      }
       if (world.onFrame) world.onFrame(dt, now);
       acc += dt;
       while (acc >= STEP) { step(STEP); acc -= STEP; }
@@ -660,6 +677,7 @@
       if (raf || !shouldRun()) { if (!raf) render(performance.now()); return; }
       world.paused = false;
       last = performance.now();
+      frames = 0; slowFrames = 0;
       raf = requestAnimationFrame(frame);
     }
     function sleep() {
