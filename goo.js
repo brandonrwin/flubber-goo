@@ -685,6 +685,9 @@
       raf = 0;
       const jsStart = performance.now();
       if (!shouldRun()) { world.paused = true; return; }
+      // Book the next frame first: onFrame and taps call wake(), which must see the loop running
+      // (otherwise every hop started another loop, and they piled up).
+      raf = requestAnimationFrame(frame);
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       // Struggling (well under 40 fps for a couple of seconds)? Draw fewer pixels.
@@ -712,7 +715,6 @@
           dbg.n = 0; dbg.js = 0; dbg.t0 = now;
         }
       }
-      raf = requestAnimationFrame(frame);
     }
     function wake() {
       if (raf || !shouldRun()) { if (!raf) { blend = 1; render(performance.now()); } return; }
