@@ -374,7 +374,7 @@
   function create(canvas, opts = {}) {
     const reduced = opts.reducedMotion ?? matchMedia("(prefers-reduced-motion: reduce)").matches;
     const world = {
-      blobs: [], particles: [],
+      blobs: [], particles: [], glowScale: 1,
       gravity: opts.gravity ?? (reduced ? 0 : 600),
       reduced, width: 0, height: 0, time: 0,
       paused: true,
@@ -593,7 +593,7 @@
       for (const b of world.blobs) {
         if (now > b.nextBlink) { b.blinkUntil = now + 130; b.nextBlink = now + rand(2500, 7000); }
         const pal = (PALETTES[b.colors] || b.colors).map(parseColor);
-        const sigma = 0.15 * b.glow;
+        const sigma = Math.max(0.15 * b.glow * world.glowScale, 0.001);
         const m = blobMatrix(b);
         const speedX = b.anchor ? 0 : b.vx / 50, speedY = b.anchor ? 0 : b.vy / 50;
         r.blob({
@@ -635,7 +635,9 @@
 
     // ---- sizing ----
     // Resolution cap. Drops by steps if frames run slow (see frame()), never below 1.
-    let maxDpr = opts.maxDpr ?? 2;
+    const query = new URLSearchParams(location.search);
+    let maxDpr = Number(query.get("goo-dpr")) || opts.maxDpr || 2;
+    world.setMaxDpr = n => { maxDpr = n; resize(); };
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const rect = canvas.getBoundingClientRect();
@@ -660,8 +662,28 @@
     const pauseOnBlur = opts.pauseOnBlur !== false;
     let raf = 0, last = 0, acc = 0, slowFrames = 0, frames = 0;
     const shouldRun = () => !document.hidden && (!pauseOnBlur || document.hasFocus());
+    // ---- ?goo-debug: frame rate, time spent in JS, and what's drawing ----
+    let dbg = null;
+    if (opts.debug || query.has("goo-debug")) {
+      dbg = { el: document.createElement("pre"), n: 0, js: 0, t0: performance.now() };
+      dbg.el.style.cssText = "position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top));z-index:99;margin:0;" +
+        "padding:6px 8px;font:12px/1.35 ui-monospace,monospace;color:#eaffd9;background:rgba(0,0,0,.7);" +
+        "border-radius:6px;pointer-events:none;white-space:pre";
+      document.body.appendChild(dbg.el);
+      if (query.has("goo-glow")) world.glowScale = Number(query.get("goo-glow"));
+    }
+    world.debugInfo = () => {
+      let gpu = "";
+      try {
+        const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+        const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+        gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "";
+      } catch (_) {}
+      return { renderer: r.kind, gpu, dpr: r.dpr, px: `${canvas.width}x${canvas.height}`, maxDpr, glow: world.glowScale };
+    };
     function frame(now) {
       raf = 0;
+      const jsStart = performance.now();
       if (!shouldRun()) { world.paused = true; return; }
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
@@ -680,6 +702,16 @@
       world.time += dt;
       blend = acc / STEP;
       render(now);
+      if (dbg) {
+        dbg.n++; dbg.js += performance.now() - jsStart;
+        const span = now - dbg.t0;
+        if (span > 500) {
+          const i = world.debugInfo();
+          dbg.el.textContent = `${(dbg.n * 1000 / span).toFixed(0)} fps  js ${(dbg.js / dbg.n).toFixed(1)} ms\n` +
+            `${i.renderer} ${i.px} @${i.dpr}x glow ${i.glow}\n${i.gpu}`;
+          dbg.n = 0; dbg.js = 0; dbg.t0 = now;
+        }
+      }
       raf = requestAnimationFrame(frame);
     }
     function wake() {

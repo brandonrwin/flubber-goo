@@ -25,6 +25,12 @@ The sites vendor a copy (they're plain static files, and vps.flubber.lol's CSP o
 same-origin scripts). After changing `goo.js` here, run `./sync.sh` to copy it into sibling
 checkouts, then commit and deploy each site.
 
+## Debugging speed
+
+Add `?goo-debug` to any page that uses goo.js for an overlay with frames per second, time spent
+in JS per frame, renderer, canvas size and GPU. `&goo-dpr=1` (or `1.5`) caps the resolution and
+`&goo-glow=0` turns the glow off, to see what a slow device is struggling with.
+
 ## Usage
 
 ```html
