@@ -445,6 +445,8 @@
     }
     function step(dt) {
       const W = world.width, H = world.height, g = world.gravity;
+      for (const b of world.blobs) { b.px = b.x; b.py = b.y; }
+      for (const p of world.particles) { p.px = p.x; p.py = p.y; }
       for (const b of world.blobs) {
         if (b.fixed) continue;
         if (drag && drag.blob === b && b.draggable) {
@@ -571,6 +573,10 @@
       };
     }
 
+    // How far the clock is into the next physics step (0–1). Drawing at that point between the
+    // last two positions keeps motion smooth at 120 Hz and through timing jitter.
+    let blend = 1;
+    const lerp = (a, b) => (a === undefined ? b : a + (b - a) * blend);
     function render(now) {
       r.begin();
       const W = world.width;
@@ -578,11 +584,12 @@
         const k = 1 - p.life / p.ttl, rad = p.r * (0.3 + 0.7 * k);
         M[0] = rad; M[1] = 0; M[2] = 0; M[3] = rad;
         r.blob({
-          x: p.x, y: p.y, m: M, r: rad, extent: 1.15, colors: (PALETTES[p.colors] || p.colors).map(parseColor),
+          x: lerp(p.px, p.x), y: lerp(p.py, p.y), m: M, r: rad, extent: 1.15, colors: (PALETTES[p.colors] || p.colors).map(parseColor),
           sigma: 0.2, time: 0, seed: 0, wobble: 0, alpha: Math.min(1, k * 1.5), simple: true, eyes: 0, blink: 1,
           line: 0, mouth: false, eyeX: 0, eyeY: 0, eyeRx: 1, eyeRy: 1, lookX: 0, lookY: 0, shine: false,
         });
       }
+      for (const b of world.blobs) { b.rx = lerp(b.px, b.x); b.ry = lerp(b.py, b.y); }
       for (const b of world.blobs) {
         if (now > b.nextBlink) { b.blinkUntil = now + 130; b.nextBlink = now + rand(2500, 7000); }
         const pal = (PALETTES[b.colors] || b.colors).map(parseColor);
@@ -590,7 +597,7 @@
         const m = blobMatrix(b);
         const speedX = b.anchor ? 0 : b.vx / 50, speedY = b.anchor ? 0 : b.vy / 50;
         r.blob({
-          x: b.x, y: b.y, m, r: b.r, extent: 1.08 + 2.5 * sigma + b.wobble + b.energy * 0.1,
+          x: b.rx, y: b.ry, m, r: b.r, extent: 1.08 + 2.5 * sigma + b.wobble + b.energy * 0.1,
           colors: pal, sigma, time: world.time, seed: b.seed,
           wobble: b.wobble + b.energy * 0.06, alpha: b.alpha, simple: false,
           eyes: EYES[b.eyes] || 0, blink: now < b.blinkUntil ? 0.11 : 1,
@@ -600,7 +607,7 @@
         });
         if (b.text) {
           const t = bellyText(b);
-          r.text(t.key, t.draw, b.x, b.y, m, 0, b.textY, b.r, b.alpha);
+          r.text(t.key, t.draw, b.rx, b.ry, m, 0, b.textY, b.r, b.alpha);
         }
       }
       // Labels and Zzz go on top of every blob, unsquashed, kept on screen.
@@ -611,7 +618,7 @@
           for (let i = 0; i < 3; i++) {
             const ph = (t * 0.4 + i / 3) % 1, sc = 0.55 + ph * 0.45;
             I[0] = sc; I[3] = sc;
-            r.text(z.key, z.draw, b.x + b.r * (0.85 + ph * 0.4), b.y - b.r * (0.35 + ph * 0.6), I, 0, 0, 1, Math.sin(ph * Math.PI) * 0.8 * b.alpha);
+            r.text(z.key, z.draw, b.rx + b.r * (0.85 + ph * 0.4), b.ry - b.r * (0.35 + ph * 0.6), I, 0, 0, 1, Math.sin(ph * Math.PI) * 0.8 * b.alpha);
           }
           I[0] = 1; I[3] = 1;
         }
@@ -619,8 +626,8 @@
         const size = Math.round(Math.max(b.labelMin, b.r * b.labelSize));
         const l = labelDraw(b.label, size, b.labelColor, b.labelBg);
         const half = (b.label.length * size * 0.32 + size * 0.4);
-        const x = clamp(b.x, Math.min(half + 4, W / 2), Math.max(W - half - 4, W / 2));
-        const baseline = Math.max(b.y - b.r * 1.02 - 4, size * 1.2);
+        const x = clamp(b.rx, Math.min(half + 4, W / 2), Math.max(W - half - 4, W / 2));
+        const baseline = Math.max(b.ry - b.r * 1.02 - 4, size * 1.2);
         r.text(l.key, l.draw, x, baseline - size * 0.3, I, 0, 0, 1, b.alpha);
       }
       r.end();
@@ -642,6 +649,7 @@
         b.x = clamp(b.x, b.r, Math.max(b.r, w - b.r));
         b.y = clamp(b.y, b.r, Math.max(b.r, h - b.r));
       }
+      blend = 1;
       render(performance.now());
     }
     world.resize = resize;
@@ -670,11 +678,12 @@
       acc += dt;
       while (acc >= STEP) { step(STEP); acc -= STEP; }
       world.time += dt;
+      blend = acc / STEP;
       render(now);
       raf = requestAnimationFrame(frame);
     }
     function wake() {
-      if (raf || !shouldRun()) { if (!raf) render(performance.now()); return; }
+      if (raf || !shouldRun()) { if (!raf) { blend = 1; render(performance.now()); } return; }
       world.paused = false;
       last = performance.now();
       frames = 0; slowFrames = 0;
