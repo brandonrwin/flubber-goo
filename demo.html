@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>goo.js demo</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body { background: radial-gradient(ellipse at 50% 35%, #172612, #0f1a0c 70%); color: #eaffd9;
+      font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+    p { position: fixed; bottom: .5rem; left: 1rem; margin: 0; color: #9cc28a; font-size: .85rem; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+  <p id="info"></p>
+  <script src="goo.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const goo = Goo.create(document.getElementById("stage"), {
+      renderer: params.get("renderer") || "auto",
+      pauseOnBlur: params.get("blur") !== "0",
+      onResize(w, h) { if (big) big.anchor = { x: w / 2, y: h * 0.42 }; },
+    });
+    const W = goo.width, H = goo.height;
+    var big = goo.add({ x: W / 2, y: H * 0.42, r: Math.min(130, W * 0.3), colors: "big", anchor: { x: W / 2, y: H * 0.42 },
+      eyeY: 0.026, eyeX: 0.282, eyeRx: 0.115, eyeRy: 0.154, shine: true, mouth: true, wobble: 0.02,
+      onTap(e, b) { b.poke(1); b.vy -= 500; goo.splash(b.x, b.y - b.r * 0.5); } });
+    const specs = [
+      ["ok", "open", "cpu", "12%"], ["warn", "open", "disk", "81%"], ["down", "x", "aria", "down"],
+      ["soon", "sleep", "cypress", "soon"], ["ok", "happy", "printer", "3m 07s"], ["stale", "open", "updated", "4m ago"],
+    ];
+    for (const [colors, eyes, label, text] of specs) {
+      goo.add({ x: Goo.rand(40, W - 40), y: Goo.rand(40, H / 3), r: 38, vx: Goo.rand(-200, 200), colors, eyes, label, text,
+        zzz: eyes === "sleep" });
+    }
+    let t = 0;
+    goo.onFrame = dt => {
+      if ((t += dt) < 0.8) return;
+      t = 0;
+      const small = goo.blobs.filter(b => !b.anchor && Math.hypot(b.vx, b.vy) < 100);
+      const b = small[Math.floor(Math.random() * small.length)];
+      if (b) b.hop(Goo.rand(-300, 300), -Goo.rand(450, 750), 5);
+    };
+    document.getElementById("info").textContent = `goo.js ${Goo.version} · ${goo.renderer}`;
+  </script>
+</body>
+</html>
