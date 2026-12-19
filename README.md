@@ -15,15 +15,14 @@
 
 Used by:
 
-| Site | Copy |
+| Site | Submodule |
 |---|---|
-| flubber.lol (`brandonrwin/www.flubber.lol`) | `public/goo.js` |
-| vps.flubber.lol (`brandonrwin/vps.flubber.lol`) | `site/goo.js` |
-| printer.flubber.lol (`brandonrwin/printer.flubber.lol`) | `public/goo-panel.js` |
+| flubber.lol (`brandonrwin/www.flubber.lol`) | `public/assets`, also hosted at <https://flubber.lol/assets/> |
+| vps.flubber.lol (`brandonrwin/vps.flubber.lol`) | `flubber-goo` (`site/goo.js` links into it) |
+| printer.flubber.lol (`brandonrwin/printer.flubber.lol`) | `public/goo` |
 
-The sites vendor a copy (they're plain static files, and vps.flubber.lol's CSP only allows
-same-origin scripts). After changing either library here, run `./sync.sh` to copy it into sibling
-checkouts, then commit and deploy each site.
+Each site has this repo as a git submodule. After changing a library here, push `main`. Each site's
+deploy script pulls the latest `main` and commits the new version before deploying.
 
 ## Debugging speed
 
