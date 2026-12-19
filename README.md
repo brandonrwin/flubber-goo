@@ -11,7 +11,7 @@
 - **Pauses itself** while the page is hidden or the window doesn't have focus (one still frame is
   drawn so the page never looks empty), and resumes when it comes back.
 - **Respects `prefers-reduced-motion`**: no gravity, no wobble, slow drift.
-- One file, no dependencies, no build step. About 30 KB unminified.
+- One file, no dependencies, no build step. The optional button effect lives in its own standalone file.
 
 Used by:
 
@@ -19,10 +19,10 @@ Used by:
 |---|---|
 | flubber.lol (`brandonrwin/www.flubber.lol`) | `public/goo.js` |
 | vps.flubber.lol (`brandonrwin/vps.flubber.lol`) | `site/goo.js` |
-| printer.flubber.lol (`brandonrwin/printer.flubber.lol`) | `public/goo.js` |
+| printer.flubber.lol (`brandonrwin/printer.flubber.lol`) | `public/goo-panel.js` |
 
 The sites vendor a copy (they're plain static files, and vps.flubber.lol's CSP only allows
-same-origin scripts). After changing `goo.js` here, run `./sync.sh` to copy it into sibling
+same-origin scripts). After changing either library here, run `./sync.sh` to copy it into sibling
 checkouts, then commit and deploy each site.
 
 ## Debugging speed
@@ -61,6 +61,48 @@ Open `demo.html` (any static server) to see every look.
 The world has `blobs`, `width`, `height`, `reduced`, `paused`, `renderer` (`"webgl"`/`"2d"`),
 `add(opts)`, `remove(blob)`, `blobAt(x, y)`, `splash(x, y, { count, colors, scale })`,
 `wake()` (redraw / resume if allowed), `resize()`, `destroy()`. The canvas gets `canvas.goo`.
+
+### Hold for a description
+
+```js
+goo.add({
+  label: "disk",
+  description: async blob => {
+    const response = await fetch("/disk-usage");
+    if (!response.ok) throw Error("Disk usage unavailable");
+    const { percent } = await response.json();
+    return `<strong>Disk usage</strong><br>${Number(percent)}% full`;
+  }
+});
+```
+
+`description` defaults to null. Supply a function like `() => "<b>Hello</b>"` or
+an async function returning **trusted HTML**. Escape any user-provided values.
+A steady 240 ms press calls it once per grab. Mouse drags cancel the hold after 6 px. Touch allows 16 px of drift,
+then restarts the hold when your finger settles. Release while moving to fling. Quick taps still run the normal tap action.
+Release to read, then close with ×, Escape or an outside press. An empty
+result closes the square. Late responses cannot reopen a dismissed square.
+
+### Liquid button panel
+
+Load `goo-panel.js` on its own. Place the wrapper near the right edge with room below.
+
+```html
+<div id="menu" style="position:fixed;right:1rem;top:1rem">
+  <button type="button">Options</button>
+  <div inert><label><input type="checkbox"> Sound effects</label></div>
+</div>
+<script src="goo-panel.js"></script>
+<script>
+  const menu = GooPanel(document.getElementById("menu"));
+</script>
+```
+
+The button toggles its next sibling. Outside presses and Escape close it.
+Use `menu.setOpen(true)`, `menu.isOpen()` and `menu.destroy()` for programmatic
+control. Pass `{ manual: true }` as the second argument to handle all events
+yourself, as the printer page does. Set `--goo-fill` and `--goo-ink` on the
+wrapper for custom colors. The panel tracks changes in content height.
 
 ### Blob options (also live properties)
 

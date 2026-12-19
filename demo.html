@@ -15,8 +15,14 @@
 <body>
   <canvas id="stage"></canvas>
   <p id="info"></p>
+  <div id="tips" style="position:fixed;top:18px;right:18px">
+    <button type="button" style="font:inherit;font-weight:700">How to play</button>
+    <div inert>Hold a blob to read its story. Tap to bounce it, or drag and release to fling it.</div>
+  </div>
+  <script src="goo-panel.js"></script>
   <script src="goo.js"></script>
   <script>
+    GooPanel(document.querySelector("#tips"));
     const params = new URLSearchParams(location.search);
     const goo = Goo.create(document.getElementById("stage"), {
       renderer: params.get("renderer") || "auto",
@@ -26,6 +32,7 @@
     const W = goo.width, H = goo.height;
     var big = goo.add({ x: W / 2, y: H * 0.42, r: Math.min(130, W * 0.3), colors: "big", anchor: { x: W / 2, y: H * 0.42 },
       eyeY: 0.026, eyeX: 0.282, eyeRx: 0.115, eyeRy: 0.154, shine: true, mouth: true, wobble: 0.02,
+      description: () => "<strong>Hi, I’m Flubber.</strong><br><br>Give me a quick tap to make a splash. Pull me away and I’ll spring back.",
       onTap(e, b) { b.poke(1); b.vy -= 500; goo.splash(b.x, b.y - b.r * 0.5); } });
     const specs = [
       ["ok", "open", "cpu", "12%"], ["warn", "open", "disk", "81%"], ["down", "x", "aria", "down"],
@@ -33,6 +40,7 @@
     ];
     for (const [colors, eyes, label, text] of specs) {
       goo.add({ x: Goo.rand(40, W - 40), y: Goo.rand(40, H / 3), r: 38, vx: Goo.rand(-200, 200), colors, eyes, label, text,
+        description: b => `<strong>${b.label}</strong><br><br>${b.text}`,
         zzz: eyes === "sleep" });
     }
     let t = 0;
