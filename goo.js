@@ -800,7 +800,8 @@
         box-sizing:border-box;width:${size}px;height:${size}px;padding:0;border:0;border-radius:17%;
         background:radial-gradient(ellipse at 28% 9%,${hi},${mid} 57%,${lo} 115%);
         box-shadow:inset 0 3px 5px #ffffff66,0 8px 42px ${glow};color:${INK};
-        font:16px/1.45 ${font};overflow:hidden`;
+        font:16px/1.45 ${font};overflow:hidden;
+        -webkit-user-select:none;user-select:none;-webkit-touch-callout:none`;
       const close = document.createElement("button");
       close.type = "button";
       close.textContent = "×";
