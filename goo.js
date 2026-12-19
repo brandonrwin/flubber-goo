@@ -68,8 +68,12 @@
     float shape(vec2 q) {
       if (uSimple > 0.5) return length(q);
       // Domed on top, flatter underneath, widest a little below the middle.
-      float n = q.y < 0.12 ? 2.4 : 2.8;
-      float taper = 1.0 + 0.16 * min(q.y - 0.12, 0.0);
+      float n = mix(2.4, 2.8, smoothstep(-0.24, 0.24, q.y));
+      // Ease the taper's slope from 0.16 to zero across the widest part.
+      // Integrating smoothstep keeps both slope and curvature continuous.
+      float dy = q.y - 0.12;
+      float t = clamp((0.24 - dy) / 0.48, 0.0, 1.0);
+      float taper = 1.0 + 0.16 * (min(dy + 0.24, 0.0) - 0.24 * t*t*t * (2.0 - t));
       vec2 a = max(abs(q) / vec2(taper, 0.975), 1e-4);
       return pow(pow(a.x, n) + pow(a.y, n), 1.0 / n);
     }
@@ -399,7 +403,7 @@
         zzz: false,
         restitution: reduced ? 1 : 0.85, friction: 0.3, damping: reduced ? 0 : 0.05,
         fixed: false, anchor: null, stiffness: 60, anchorDamping: 5,
-        draggable: !reduced, href: "", onTap: null, data: null,
+        draggable: !reduced, href: "", onTap: null, description: null, data: null,
         wobble: reduced ? 0 : 0.012, energy: 0,
       }, o);
       Object.assign(b, {
@@ -412,7 +416,11 @@
       wake();
       return b;
     };
-    world.remove = b => { const i = world.blobs.indexOf(b); if (i >= 0) world.blobs.splice(i, 1); wake(); };
+    world.remove = b => {
+      if (detail?.blob === b) dismiss(true);
+      if (drag?.blob === b) cancelDrag();
+      const i = world.blobs.indexOf(b); if (i >= 0) world.blobs.splice(i, 1); wake();
+    };
     world.blobAt = (x, y) => {
       for (let i = world.blobs.length - 1; i >= 0; i--) {
         const b = world.blobs[i];
@@ -448,7 +456,7 @@
       for (const b of world.blobs) { b.px = b.x; b.py = b.y; }
       for (const p of world.particles) { p.px = p.x; p.py = p.y; }
       for (const b of world.blobs) {
-        if (b.fixed) continue;
+        if (b.fixed || detail?.blob === b) continue;
         if (drag && drag.blob === b && b.draggable) {
           b.vx = clamp((drag.x - b.x) * 14, -1500, 1500);
           b.vy = clamp((drag.y - b.y) * 14, -1500, 1500);
@@ -480,6 +488,7 @@
       for (let iter = 0; iter < 2; iter++) {
         for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
           const a = list[i], b = list[j];
+          if (detail && (detail.blob === a || detail.blob === b)) continue;
           const dx = b.x - a.x, dy = b.y - a.y, rr = a.r + b.r;
           const d2 = dx * dx + dy * dy;
           if (d2 >= rr * rr || d2 === 0) continue;
@@ -592,6 +601,7 @@
       for (const b of world.blobs) { b.rx = lerp(b.px, b.x); b.ry = lerp(b.py, b.y); }
       for (const b of world.blobs) {
         if (now > b.nextBlink) { b.blinkUntil = now + 130; b.nextBlink = now + rand(2500, 7000); }
+        if (detail?.blob === b) continue;
         const pal = (PALETTES[b.colors] || b.colors).map(parseColor);
         const sigma = Math.max(0.15 * b.glow * world.glowScale, 0.001);
         const m = blobMatrix(b);
@@ -612,6 +622,7 @@
       }
       // Labels and Zzz go on top of every blob, unsquashed, kept on screen.
       for (const b of world.blobs) {
+        if (detail?.blob === b) continue;
         if (b.zzz && !reduced) {
           const zs = Math.round(Math.max(10, b.r * 0.4)), z = labelDraw("z", zs, "#d6f5c4", "rgba(0,0,0,0)");
           const t = world.time;
@@ -734,7 +745,7 @@
     }
     const onVis = () => (shouldRun() ? wake() : sleep());
     const onFocus = () => { blurred = false; onVis(); };
-    const onBlur = () => { blurred = true; onVis(); };
+    const onBlur = () => { cancelDrag(); blurred = true; onVis(); };
     document.addEventListener("visibilitychange", onVis);
     addEventListener("focus", onFocus);
     addEventListener("blur", onBlur);
@@ -742,30 +753,148 @@
     addEventListener("pagehide", sleep);
     world.wake = wake;
 
+    // A stationary grab becomes a reading gesture. Keep the original body in
+    // physics, pinned under the HTML surface until it shrinks back.
+    let detail = null;
+    function dismiss(immediate = false) {
+      if (!detail) return;
+      const current = detail;
+      const finish = () => {
+        if (detail !== current) return;
+        detail = null;
+        removeEventListener("resize", current.onResize);
+        current.dialog.close();
+        current.dialog.remove();
+      };
+      if (immediate || reduced || !current.motion) return finish();
+      if (current.closing) return;
+      current.closing = true;
+      current.motion.onfinish = finish;
+      current.motion.playbackRate = -1.6;
+      current.motion.play();
+    }
+
+    async function describe(b) {
+      const dialog = document.createElement("dialog");
+      const [hi, mid, lo, glow] = PALETTES[b.colors] || b.colors;
+      const rect = canvas.getBoundingClientRect();
+      const size = Math.max(1, Math.min(Math.max(248, b.r * 2.5), innerWidth - 24, innerHeight - 24));
+      const x = rect.left + b.x, y = rect.top + b.y;
+      const left = clamp(x - size / 2, 12, innerWidth - size - 12);
+      const top = clamp(y - size / 2, 12, innerHeight - size - 12);
+      dialog.setAttribute("aria-label", b.label || "Description");
+      dialog.style.cssText = `position:fixed;inset:${top}px auto auto ${left}px;margin:0;
+        box-sizing:border-box;width:${size}px;height:${size}px;padding:0;border:0;border-radius:17%;
+        background:radial-gradient(ellipse at 28% 9%,${hi},${mid} 57%,${lo} 115%);
+        box-shadow:inset 0 3px 5px #ffffff66,0 8px 42px ${glow};color:${INK};
+        font:16px/1.45 ${font};overflow:hidden`;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "×";
+      close.setAttribute("aria-label", "Close");
+      close.style.cssText = "position:absolute;right:9%;top:6%;border:none;border-radius:50%;background:#ffffff57;color:inherit;font:22px/32px system-ui;width:32px;padding:0;cursor:pointer";
+      const body = document.createElement("div");
+      body.style.cssText = "position:absolute;inset:23% 11% 13%;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain";
+      body.setAttribute("aria-live", "polite");
+      body.textContent = "Loading…";
+      dialog.append(close, body);
+      close.onclick = () => dismiss();
+      dialog.oncancel = e => { e.preventDefault(); dismiss(); };
+      dialog.onpointerdown = e => {
+        const box = dialog.getBoundingClientRect();
+        if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) dismiss();
+      };
+      document.body.append(dialog);
+      const onResize = () => dismiss(true);
+      addEventListener("resize", onResize);
+      detail = { blob: b, dialog, onResize };
+      dialog.onclose = () => { if (detail?.dialog === dialog) dismiss(true); };
+      dialog.showModal();
+      if (!reduced) {
+        // Let a faint glint travel across the surface as it settles.
+        const glint = document.createElement("div");
+        glint.style.cssText = "position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 35%,#ffffff24 49%,transparent 62%);opacity:0";
+        dialog.prepend(glint);
+        glint.animate([
+          { transform: "translateX(-75%)", opacity: 0 },
+          { opacity: 1, offset: .38 },
+          { transform: "translateX(75%)", opacity: 0 }
+        ], 780);
+        detail.motion = dialog.animate([
+          { transform: `translate(${x-left-size/2}px,${y-top-size/2}px) scale(${2*b.r/size})`, borderRadius: "50%" },
+          { transform: "scale(1.018,.988)", borderRadius: "18% 16% 18% 16%", offset: .76 },
+          { transform: "scale(1)", borderRadius: "17%" }
+        ], { duration: 370, easing: "cubic-bezier(.3,0,.25,1)" });
+        body.animate([{opacity:0},{opacity:0,offset:.48},{opacity:1}], 340);
+      }
+      try {
+        const html = await b.description(b);
+        if (detail?.dialog !== dialog) return;
+        if (!html) return dismiss();
+        body.innerHTML = html; // Application-supplied trusted HTML only.
+      } catch {
+        body.textContent = "Couldn’t load the description.";
+      }
+    }
+
+    function cancelDrag() {
+      clearTimeout(drag?.timer);
+      drag = null;
+    }
+
     // ---- poking: tap a blob, drag to fling ----
+    function armHold(d) {
+      clearTimeout(d.timer);
+      d.holdX = d.x;
+      d.holdY = d.y;
+      d.timer = setTimeout(() => {
+        cancelDrag();
+        describe(d.blob);
+      }, 240);
+    }
     const onDown = e => {
+      if (drag || detail) return;
       const b = world.blobAt(e.clientX - canvas.getBoundingClientRect().left, e.clientY - canvas.getBoundingClientRect().top);
       if (!b) return;
       e.preventDefault();
       canvas.setPointerCapture?.(e.pointerId);
       const rect = canvas.getBoundingClientRect();
-      drag = { blob: b, x: e.clientX - rect.left, y: e.clientY - rect.top, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false };
+      drag = { id: e.pointerId, blob: b, x: e.clientX - rect.left, y: e.clientY - rect.top, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false };
+      if (typeof b.description === "function" && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (!reduced) b.poke(.55);
+        drag.touchHold = e.pointerType === "touch";
+        armHold(drag);
+      }
       wake();
     };
     const onMove = e => {
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left, y = e.clientY - rect.top;
       if (drag) {
+        if (drag.id !== e.pointerId) return;
         drag.x = x; drag.y = y;
-        if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6) drag.moved = true;
+        if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6) {
+          drag.moved = true;
+          if (!drag.touchHold) clearTimeout(drag.timer);
+        }
+        // Finger drift shouldn't permanently disarm a hold. After a larger
+        // move, wait for the finger to settle again before opening.
+        if (drag.touchHold && Math.hypot(x - drag.holdX, y - drag.holdY) > 16) {
+          if ((!drag.blob.draggable || drag.blob.fixed) && world.blobAt(x, y) !== drag.blob) {
+            clearTimeout(drag.timer);
+            drag.touchHold = false;
+          } else {
+            armHold(drag);
+          }
+        }
       }
       const b = drag ? drag.blob : world.blobAt(x, y);
       canvas.style.cursor = !b ? "" : b.href && !drag ? "pointer" : b.draggable && !b.fixed ? "grab" : "pointer";
     };
     const onUp = e => {
-      if (!drag) return;
+      if (drag?.id !== e.pointerId) return;
       const d = drag;
-      drag = null;
+      cancelDrag();
       if (d.moved || performance.now() - d.t0 > 400) return;
       tap(d.blob, e);
     };
@@ -778,14 +907,26 @@
       }
       if (!b.onTap && !reduced && !b.fixed) b.hop(rand(-150, 150), -rand(450, 650), 6);
     }
+    const onCancel = e => { if (drag?.id === e.pointerId) cancelDrag(); };
+    const onAux = e => e.preventDefault();
     canvas.addEventListener("pointerdown", onDown);
     canvas.addEventListener("pointermove", onMove);
     canvas.addEventListener("pointerup", onUp);
-    canvas.addEventListener("pointercancel", () => { drag = null; });
-    canvas.addEventListener("auxclick", e => e.preventDefault());
+    canvas.addEventListener("pointercancel", onCancel);
+    canvas.addEventListener("lostpointercapture", onCancel);
+    canvas.addEventListener("auxclick", onAux);
 
     world.destroy = () => {
       sleep();
+      cancelDrag();
+      dismiss(true);
+      canvas.removeEventListener("pointerdown", onDown);
+      canvas.removeEventListener("pointermove", onMove);
+      canvas.removeEventListener("pointerup", onUp);
+      canvas.removeEventListener("pointercancel", onCancel);
+      canvas.removeEventListener("lostpointercapture", onCancel);
+      canvas.removeEventListener("auxclick", onAux);
+
       ro?.disconnect();
       document.removeEventListener("visibilitychange", onVis);
       removeEventListener("focus", onFocus); removeEventListener("blur", onBlur);
