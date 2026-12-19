@@ -14,7 +14,7 @@
     big:   ["#d4ff9e", "#8cff3a", "#2f9a12", "rgba(140,255,58,.35)"],
   };
   const INK = "#0f1a0c";
-  const EYES = { none: 0, open: 1, x: 2, sleep: 3, happy: 4 };
+  const EYES = { none: 0, open: 1, x: 2, sleep: 3, happy: 4, angry: 5 };
   const STEP = 1 / 60;
   const REST = 50;          // px/s: slower impacts than this don't bounce (like Box2D's threshold)
 
@@ -91,7 +91,7 @@
     float cover(float d) { return clamp(0.5 - d / uPx, 0.0, 1.0); }
 
     float eye(vec2 q, vec2 c) {
-      if (uEyes < 1.5) {                       // open, blinking
+      if (uEyes < 1.5 || uEyes > 4.5) {        // open, blinking (angry adds brows)
         vec2 r = vec2(uEyeR.x, uEyeR.y * uBlink);
         return cover((length((q - c) / r) - 1.0) * min(r.x, r.y));
       }
@@ -101,6 +101,11 @@
       }
       if (uEyes < 3.5) return cover(arc(q, c - vec2(0.0, 0.04), 0.09, 0.471, 2.670) - uLine * 0.45); // asleep
       return cover(arc(q, c + vec2(0.0, 0.04), 0.09, 3.613, 5.812) - uLine * 0.5);                     // happy ^ ^
+    }
+    // Angry brow: low by the nose, high at the outside.
+    float brow(vec2 q, vec2 c) {
+      float s = sign(c.x - uLook.x);
+      return cover(seg(q, c + vec2(-0.14 * s, -0.75 * uEyeR.y), c + vec2(0.14 * s, -uEyeR.y - 0.11)) - uLine * 0.8);
     }
 
     void main() {
@@ -134,17 +139,19 @@
           col = mix(col, vec3(1.0), 0.28 * cover((length(h / vec2(0.231, 0.128)) - 1.0) * 0.128));
         }
         // Eyes and mouth only where they can be.
-        if (uEyes > 0.5 && abs(abs(q.x - uLook.x) - uEye.x) < 0.25 && abs(q.y - uEye.y - uLook.y) < 0.25) {
+        if (uEyes > 0.5 && abs(abs(q.x - uLook.x) - uEye.x) < 0.25 && abs(q.y - uEye.y - uLook.y) < 0.4) {
           vec2 c = vec2(sign(q.x - uLook.x) * uEye.x, uEye.y) + uLook;
           col = mix(col, uInk, eye(q, c));
-          if (uEyes < 1.5 && uShine > 0.5 && uBlink > 0.5)
+          if ((uEyes < 1.5 || uEyes > 4.5) && uShine > 0.5 && uBlink > 0.5)
             col = mix(col, vec3(1.0), cover(length(q - c - vec2(0.33, -0.33) * uEyeR) - uEyeR.x * 0.33));
+          if (uEyes > 4.5) col = mix(col, uInk, brow(q, c));
         }
         if (uMouth > 0.5 && abs(q.x) < 0.2 && abs(q.y - 0.41) < 0.1) {
-          // Smile: the favicon's quadratic from (88,135) via (100,146) to (112,135).
+          // Smile: the favicon's quadratic from (88,135) via (100,146) to (112,135). A frown flips it.
           float x = clamp(q.x, -0.154, 0.154);
-          float y = 0.372 + 0.0705 * (1.0 - (x / 0.154) * (x / 0.154));
-          float slope = -2.0 * 0.0705 * x / (0.154 * 0.154);
+          float bend = uMouth > 1.5 ? -0.0705 : 0.0705;
+          float y = (uMouth > 1.5 ? 0.45 : 0.372) + bend * (1.0 - (x / 0.154) * (x / 0.154));
+          float slope = -2.0 * bend * x / (0.154 * 0.154);
           float dm = abs(q.y - y) / sqrt(1.0 + slope * slope);
           if (abs(q.x) > 0.154) dm = length(q - vec2(x, y));
           col = mix(col, uInk, cover(dm - 0.0256));
@@ -279,7 +286,7 @@
         gl.uniform1f(u.uEyes, s.eyes);
         gl.uniform1f(u.uBlink, s.blink);
         gl.uniform1f(u.uLine, s.line);
-        gl.uniform1f(u.uMouth, s.mouth ? 1 : 0);
+        gl.uniform1f(u.uMouth, s.mouth === "frown" ? 2 : s.mouth ? 1 : 0);
         gl.uniform2f(u.uEye, s.eyeX, s.eyeY);
         gl.uniform2f(u.uEyeR, s.eyeRx, s.eyeRy);
         gl.uniform2f(u.uLook, s.lookX, s.lookY);
@@ -342,10 +349,16 @@
           else if (s.eyes === EYES.sleep) { ctx.arc(cx, cy - 0.04, 0.09, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke(); }
           else if (s.eyes === EYES.happy) { ctx.arc(cx, cy + 0.04, 0.09, 1.15 * Math.PI, 1.85 * Math.PI); ctx.stroke(); }
           else { ctx.ellipse(cx, cy, s.eyeRx, s.eyeRy * s.blink, 0, 0, Math.PI * 2); ctx.fill(); }
+          if (s.eyes === EYES.angry) {
+            ctx.lineWidth = s.line * 1.6;
+            ctx.beginPath(); ctx.moveTo(cx - 0.14 * sx, cy - 0.75 * s.eyeRy); ctx.lineTo(cx + 0.14 * sx, cy - s.eyeRy - 0.11); ctx.stroke();
+            ctx.lineWidth = s.line;
+          }
         }
         if (s.mouth) {
           ctx.lineWidth = 0.051;
-          ctx.beginPath(); ctx.moveTo(-0.154, 0.372); ctx.quadraticCurveTo(0, 0.513, 0.154, 0.372); ctx.stroke();
+          const frown = s.mouth === "frown", end = frown ? 0.45 : 0.372;
+          ctx.beginPath(); ctx.moveTo(-0.154, end); ctx.quadraticCurveTo(0, frown ? 0.309 : 0.513, 0.154, end); ctx.stroke();
         }
         ctx.restore();
       },

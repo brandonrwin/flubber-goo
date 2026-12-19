@@ -110,8 +110,8 @@ wrapper for custom colors. The panel tracks changes in content height.
 | `x`, `y`, `vx`, `vy`, `r` | centre, 0, 0, 30 | px, px/s; `r` is the half-width |
 | `colors` | `"ok"` | A palette name (`ok warn down soon sleep stale big`) or `[hi, mid, lo, glow]` CSS colours |
 | `glow` | `1` | Glow size multiplier |
-| `eyes` | `"open"` | `open` (blinks, looks where it's going), `x`, `sleep`, `happy`, `none` |
-| `eyeX`, `eyeY`, `eyeRx`, `eyeRy`, `shine`, `mouth` | `.28 -.36 .1 .14 false false` | Face layout, in units of `r`. `shine` adds eye highlights, `mouth` a smile. |
+| `eyes` | `"open"` | `open` (blinks, looks where it's going), `angry` (open, with brows), `x`, `sleep`, `happy`, `none` |
+| `eyeX`, `eyeY`, `eyeRx`, `eyeRy`, `shine`, `mouth` | `.28 -.36 .1 .14 false false` | Face layout, in units of `r`. `shine` adds eye highlights, `mouth` a smile (`"frown"` for a frown). |
 | `text`, `textSize`, `textMax`, `textY`, `textColor` | `"" .46 1.35 .3 #0f1a0c` | Belly text, squashes with the blob |
 | `label`, `labelSize`, `labelMin`, `labelColor`, `labelBg` | | Name tag over its head, never squashed, kept on screen |
 | `zzz` | `false` | Floating Zzz |
