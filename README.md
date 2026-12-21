@@ -20,9 +20,25 @@ Used by:
 | flubber.lol (`brandonrwin/www.flubber.lol`) | `public/assets`, also hosted at <https://flubber.lol/assets/> |
 | vps.flubber.lol (`brandonrwin/vps.flubber.lol`) | `flubber-goo` (`site/goo.js` links into it) |
 | printer.flubber.lol (`brandonrwin/printer.flubber.lol`) | `public/goo` |
+| brandon.flubber.lol (`brandonrwin/brandon.flubber.lol`) | `goo` (`pull.js` only) |
 
 Each site has this repo as a git submodule. After changing a library here, push `main`. Each site's
 deploy script pulls the latest `main` and commits the new version before deploying.
+
+## Pull to refresh
+
+`pull.js`: pull down at the top of a page and a flubber falls out of the gap, bounces once and
+drops off the screen; the refresh runs when you let go. Trackpad scroll-up works too.
+
+```html
+<script src="/goo/pull.js"></script>
+<script>pullToRefresh(() => location.reload());</script>
+```
+
+`pullToRefresh(refresh, { enabled, scroller })`: `enabled()` is false while something covers the
+page; `scroller()` returns the element that scrolls when it isn't the page. images.flubber.lol and
+lcd.flubber.lol can't have this repo as a submodule, so `./sync-pull.sh` copies `pull.js` into them
+(`--check` says whether the copies are current).
 
 ## Debugging speed
 
